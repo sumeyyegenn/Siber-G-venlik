@@ -1,0 +1,39 @@
+DENEY 1: WIRESHARK ILE CANLI TRAFIK YAKALAMA
+--------------------------------------------------------------------------------
+Wireshark'i actim ve aktif ag arayuzumu secip canli yakalamayi baslattim. Agda rutin trafik olusurken bir sure bekledim, sonra yakalamayi durdurdum ve dosyalari duzenli tutmak icin kaydi "trafic.pcapng" adiyla C:\Users\Ogrenci\Desktop\mini klasorune kaydettim.
+
+DENEY 2: MINI SIEM ILE PCAP ANALIZI
+--------------------------------------------------------------------------------
+PyCharm terminalinde proje klasorundeyken "python mini_siem.py --pcap trafic.pcapng" komutunu calistirdim ve cikan ozet ile siem_alerts.log kayitlarini inceledim.
+Toplam 322 paket analiz edildi, 3 alarm uretildi ve 6 adet bilinen ARP IP adresi goruldu. Alarmlarin tamami LOW seviyesinde PLAINTEXT_HTTP (Method=M-SEARCH) idi ve 172.16.107.27, 172.16.107.42 ile 172.16.107.11 kaynak IP'lerinden geldi.
+
+DENEY 3: CANLI ARAYUZ ANALIZI VE PCAP FARKI
+--------------------------------------------------------------------------------
+Mini SIEM betigini --interface parametresiyle canli ag arayuzunde calistirarak kayitli .pcapng dosyasini analiz etmekle arasindaki farki gozlemledim.
+--pcap modunda onceden kaydettigim sabit 322 paketlik dosya bastan sona tek seferde incelenirken, --interface modunda arayuzden gecen anlik trafik canli olarak takip edildi.
+
+DENEY 4: WIRESHARK ILE PROTOKOL VE ALARM DOGRULAMA
+--------------------------------------------------------------------------------
+trafic.pcapng dosyasini Wireshark'ta actim ve filtre cubuguna http.request, arp, dns.flags.response == 0, ip.flags.mf == 1, icmp, tcp.flags.reset == 1 gibi filtreler yazarak paketleri kontrol ettim.
+Kacirdigim veya dikkatimi ceken en az uc protokol olarak HTTP/SSDP, UDP/DNS ve ARP/TCP trafigini gordum. http.request filtresiyle acik metin M-SEARCH isteklerini buldum (Paket No: [Wireshark'tan yazilacak], Hedef IP: [Wireshark'tan yazilacak]). icmp, ip.flags.mf == 1 veya tcp.flags.reset == 1 gibi filtrelerde ise ya ilgili paket bulunmadi ya da esik asilmadigi icin alarm cikmadi.
+
+DENEY 5: KAYAN ZAMAN PENCERESI VE ESIK DEGERLERI ANALIZI
+--------------------------------------------------------------------------------
+mini_siem.py icindeki THRESHOLDS sozlugundeki degerleri once tumu 3 olacak sekilde degistirip kaydettim ve "python mini_siem.py --pcap trafic.pcapng" calistirdim. Daha sonra tum esikleri 100 yapip kaydettim ve ayni komutu tekrar calistirdim. Testler bitince degerleri varsayilan haline geri dondurup kaydettim.
+- Varsayilan esik : 322 paket, 3 alarm (sadece PLAINTEXT_HTTP / M-SEARCH)
+- Dusuk esik (3)   : 322 paket, 15 alarm (PLAINTEXT_HTTP yaninda BROADCAST_ACTIVITY ve HTTP_FLOOD_SUSPECT alarmlari da uretildi)
+- Yuksek esik (100): 322 paket, 3 alarm (sayisal esikli kurallar tetiklenmedi, sadece PLAINTEXT_HTTP alarmlari kaldi)
+Yorumum:
+Esigi 3'e dusurunce sistem daha hassas hale geldi ama normal trafik de alarm uretip False Positive (yanlis pozitif) riskini artirdi. Esigi 100'e cikarinca gereksiz alarmlar azaldi ama gercek bir olayin esik altinda kalip kacma yani False Negative (yanlis negatif) riski artti. Gercek saldiri etiketleri olmadan kesin FP/FN orani hesaplayamadim.
+
+DENEY 6: SOC ANALISTI VAKA RAPORU
+--------------------------------------------------------------------------------
+- Olay Zamani               : Wireshark Time sütununda 205.722185900 (SIEM ilk alarm kaydi: 2026-12-08T13:10:26.203829)
+- Kaynak / Hedef IP         : Kaynak 172.16.107.35 | Hedef 172.16.22.31
+- Protokol ve OSI Katmani     : HTTP (TCP/IPv4 üzerinde) - Uygulama Katmanı (OSI Katman 7)
+- Alarm Turu                : PLAINTEXT_HTTP (LOW) - düşük eşik testinde HTTP_FLOOD_SUSPECT de gördüm
+- Wireshark Paket No        : 3228
+- Gözlenen Delil            : Wireshark'ta http.request filtresiyle 3228 numaralı pakette şifresiz HTTP üzerinden "CCM_POST /bgb/handler.ashx?RequestType=Continue HTTP/1.1" isteğini gördüm; SIEM çıktısında da PLAINTEXT_HTTP uyarıları yer aldı.
+- Alternatif Normal Açıklama: Ağdaki bir istemcinin (172.16.107.35) yönetim sunucusuyla (172.16.22.31) rutin SCCM/ConfigMgr istemci bağlantı veya durum bildirimini (CCM_POST) şifresiz HTTP üzerinden yapması olabilir.
+- Risk Değerlendirmesi      : Düşük (LOW) - yönetim istemcisi trafiği olma ihtimali yüksek; ancak yönetim trafiğinin şifresiz (HTTP) geçmesi nedeniyle tek başına kesin saldırı kanıtı olmasa da güvenlik açısından incelemeye değerdir.
+- Önerilen Müdahale         : 172.16.107.35 ve 172.16.22.31 adreslerinin yetkili istemci ve yönetim sunucusu olduğunu doğrulamak, mümkünse yönetim trafiğini HTTPS (TLS) üzerinden zorunlu kılmak ve ağdaki diğer şifresiz HTTP isteklerini kontrol etmek.
